@@ -168,9 +168,10 @@ EOF
 }
 
 start_service() {
-  info "Baue und starte den wol-service"
+  info "Lade und starte den wol-service"
   # Nur "wol": der Dienst rdpgw in der Vorlage ist ein Beispiel.
-  compose up -d --build --force-recreate wol
+  compose pull wol
+  compose up -d --force-recreate wol
   for _ in $(seq 15); do
     if compose exec -T wol /wol-service -healthcheck >/dev/null 2>&1; then
       return
@@ -189,7 +190,7 @@ print_next_steps() {
     file=$("${DOCKER[@]}" inspect -f '{{index .Config.Labels "com.docker.compose.project.config_files"}}' "$id") || true
   fi
 
-  info "Der wol-service läuft. Es fehlen noch:"
+  info "Der wol-service läuft (Version $(compose exec -T wol /wol-service -version)). Bei einer neuen Installation fehlen noch:"
   cat <<EOF
 
 1. Aufwecken testen (PC vorher ausschalten):

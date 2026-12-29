@@ -90,7 +90,7 @@ curl -m 5 http://100.64.0.10:8081/wol/healthz
 
 ```sh
 mkdir -p /opt/rdpgw
-curl -fsSL https://raw.githubusercontent.com/VentumPhoenix/rdpgw-wake-on-lan/main/rdpgw-templates/index.html -o /opt/rdpgw/index.html
+curl -fsSL https://github.com/VentumPhoenix/rdpgw-wake-on-lan/releases/latest/download/index.html -o /opt/rdpgw/index.html
 chmod 644 /opt/rdpgw/index.html
 ```
 
@@ -154,7 +154,5 @@ Fällt nur der wol-service oder das VPN zum Homeserver aus, zeigt die Seite die 
 
 ## Aktualisieren
 
-Beide Server auf denselben Stand bringen:
-
 1. **Homeserver:** den Befehl aus Schritt 1 noch einmal ausführen. `wol.yaml` bleibt erhalten.
-2. **VPS:** die `index.html` wie in Schritt 3 neu laden, dann `docker compose restart app`.
+2. **VPS:** nur wenn das [Changelog](../CHANGELOG.md) es sagt, die `index.html` wie in Schritt 3 neu laden, dann `docker compose restart app`.

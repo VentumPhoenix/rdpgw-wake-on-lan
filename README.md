@@ -8,7 +8,7 @@ Erweitert die Weboberfläche von [rdpgw](https://github.com/bolkedebruin/rdpgw) 
 
 rdpgw selbst bleibt unverändert: Es läuft das offizielle Image, ohne Fork. Dazu kommen:
 
-- **`wol-service/`**: kleiner Go-Dienst (Docker-Image ca. 10 MB). Er sendet die Magic Packets, prüft per TCP-Check auf Port 3389, ob der PC wach ist, und liefert das Browser-Skript aus.
+- **`wol-service/`**: kleiner Go-Dienst, als fertiges [Docker-Image](#docker-image). Er sendet die Magic Packets, prüft per TCP-Check auf Port 3389, ob der PC wach ist, und liefert das Browser-Skript aus.
 - **`rdpgw-templates/index.html`**: die Upstream-`index.html` mit einem kleinen Zusatz, der nach dem Laden der Seite `wol.js` nachlädt. Sie wird per Volume in den rdpgw-Container gemountet. `app.js` und `style.css` kommen weiter aus dem rdpgw-Image.
 
 ```
@@ -41,7 +41,7 @@ Auf dem Homeserver ausführen (braucht `git`, `curl` und Docker mit `docker comp
 curl -fsSL https://raw.githubusercontent.com/VentumPhoenix/rdpgw-wake-on-lan/main/install.sh | bash
 ```
 
-[install.sh](install.sh) lädt das Projekt nach `~/rdpgw-wake-on-lan` (anderer Ordner: `… | WOL_DIR=/pfad bash`), fragt PC und Anmeldung ab, schreibt daraus `deploy/wol.yaml` und startet den wol-service. Ist der PC dabei an, werden MAC- und Broadcast-Adresse vorgeschlagen.
+[install.sh](install.sh) lädt das Projekt nach `~/rdpgw-wake-on-lan` (anderer Ordner: `… | WOL_DIR=/pfad bash`), fragt PC und Anmeldung ab, schreibt daraus `deploy/wol.yaml` und startet den wol-service mit dem fertigen [Docker-Image](#docker-image). Ist der PC dabei an, werden MAC- und Broadcast-Adresse vorgeschlagen.
 
 An rdpgw und am Reverse Proxy ändert das Skript nichts. Es zeigt am Ende, was dort einzutragen ist, siehe auch Schritt 4 und 6 unten.
 
@@ -68,7 +68,7 @@ Derselbe Befehl aktualisiert eine bestehende Installation. `deploy/wol.yaml` ble
 
 3. **Netzwerk testen, noch ohne Browser.** PC herunterfahren oder in den Standby schicken, dann:
    ```sh
-   docker compose build wol
+   docker compose pull wol
    docker compose run --rm wol -wake 192.168.1.50:3389
    ```
    Erwartete Ausgabe: `magic packet … sent …`, dann `Gaming-PC is up after 14s`. Klappt das nicht, siehe [Fehlersuche](#fehlersuche).
@@ -89,11 +89,38 @@ Derselbe Befehl aktualisiert eine bestehende Installation. `deploy/wol.yaml` ble
    docker run --rm --entrypoint grep -v /pfad/zu/index.html:/tmp/index.html:ro bolkedebruin/rdpgw:latest -c /wol/ui/ /tmp/index.html
    ```
 
-5. **wol-service starten:** Den Dienst `wol` aus [deploy/docker-compose.yml](deploy/docker-compose.yml) übernehmen und `docker compose up -d`.
+5. **wol-service starten:** Den Dienst `wol` aus [deploy/docker-compose.yml](deploy/docker-compose.yml) übernehmen und `docker compose up -d wol`.
 
 6. **Reverse Proxy:** `/wol/*` an den wol-service weiterleiten, siehe unten. Prüfen mit `https://rdp.example.com/wol/healthz`, die Antwort muss `ok` sein.
 
 7. **Fertig:** rdpgw-Seite neu laden. An der PC-Karte erscheint ein Status („Online“ / „Aus / Standby“).
+
+## Docker-Image
+
+```
+ghcr.io/ventumphoenix/rdpgw-wake-on-lan
+```
+
+| Tag | Inhalt |
+|---|---|
+| `1` | neueste Version 1.x, empfohlen und Standard in [deploy/docker-compose.yml](deploy/docker-compose.yml) |
+| `1.0` | nur Fehlerbehebungen für 1.0 |
+| `1.0.0` | genau diese Version |
+| `latest` | neueste Version, auch über Hauptversionen hinweg |
+
+Plattformen: `linux/amd64`, `linux/arm64`, `linux/arm/v7` (z. B. Raspberry Pi). Der Container läuft nicht als root und braucht nur `network_mode: host` und die `wol.yaml`:
+
+```yaml
+services:
+  wol:
+    image: ghcr.io/ventumphoenix/rdpgw-wake-on-lan:1
+    restart: unless-stopped
+    network_mode: host
+    volumes:
+      - ./wol.yaml:/etc/wol-service/wol.yaml:ro
+```
+
+Alle Versionen stehen im [Changelog](CHANGELOG.md) und unter [Releases](https://github.com/VentumPhoenix/rdpgw-wake-on-lan/releases).
 
 ## PC vorbereiten und testen
 
@@ -279,7 +306,13 @@ Dann <http://localhost:8080> öffnen. Die Demo nutzt Header-Auth mit dem festen 
 
 ## Aktualisieren
 
-**wol-service:** den Befehl der [Schnellinstallation](#schnellinstallation) noch einmal ausführen. Liegt eine Kopie der `index.html` auf einem anderen Server, sie dort ebenfalls erneuern und rdpgw neu starten. Beide Teile müssen zum selben Stand gehören.
+**wol-service:** den Befehl der [Schnellinstallation](#schnellinstallation) noch einmal ausführen, oder im Ordner der Compose-Datei:
+```sh
+docker compose pull wol && docker compose up -d wol
+```
+Zurück auf eine ältere Version geht es mit einem festen Tag, z. B. `:1.0.0`. Welche Version läuft, zeigt `docker compose exec wol /wol-service -version`.
+
+**`index.html`:** nur nötig, wenn das [Changelog](CHANGELOG.md) es sagt. Die passende Datei hängt an jedem [Release](https://github.com/VentumPhoenix/rdpgw-wake-on-lan/releases). Danach rdpgw neu starten.
 
 **rdpgw:**
 
@@ -294,6 +327,16 @@ Benennt rdpgw die Funktionen in `app.js` um, schaltet sich WoL von selbst ab (Wa
 ```sh
 cd wol-service
 go test ./...
+docker build -t rdpgw-wol:local .
 ```
+
+Bei jedem Push auf `main` laufen Tests und ein Probe-Build ([ci.yml](.github/workflows/ci.yml)).
+
+**Neue Version veröffentlichen:** in [CHANGELOG.md](CHANGELOG.md) einen Abschnitt `## [1.2.3] - JJJJ-MM-TT` anlegen, committen, dann:
+```sh
+git tag -a v1.2.3 -m v1.2.3
+git push origin main v1.2.3
+```
+[release.yml](.github/workflows/release.yml) baut das Image, veröffentlicht es und legt das Release mit dem Text aus dem Changelog an. Tags mit Zusatz wie `v1.3.0-rc1` werden Vorabversionen und ändern `latest` nicht.
 
 `rdpgw-templates/index.html` basiert auf der rdpgw-Vorlage ([Apache License 2.0](rdpgw-templates/LICENSE)).

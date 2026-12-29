@@ -2,7 +2,7 @@
 # bestehende rdpgw-Compose-Datei übernehmen. Pfade relativ zu deploy/.
 #
 #   cp wol.yaml.example wol.yaml       # anpassen
-#   docker compose up -d --build wol   # nur den wol-service
+#   docker compose up -d wol           # nur den wol-service
 
 # Eigener Name, sonst hieße das Projekt wie der Ordner: "deploy".
 name: rdpgw-wol
@@ -24,8 +24,8 @@ services:
     #   - "127.0.0.1:9000:9000"
 
   wol:
-    build: ../wol-service
-    image: rdpgw-wol:local
+    # "1" bekommt alle Updates von Version 1. Feste Version: z. B. ":1.0.0"
+    image: ghcr.io/ventumphoenix/rdpgw-wake-on-lan:1
     restart: unless-stopped
     # Pflicht: Magic Packets sind Broadcasts im LAN und kommen aus den
     # Bridge-Netzen von Docker nicht heraus.
