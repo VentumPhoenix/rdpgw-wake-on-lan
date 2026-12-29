@@ -9,7 +9,7 @@ Erweitert die Weboberfläche von [rdpgw](https://github.com/bolkedebruin/rdpgw) 
 rdpgw selbst bleibt unverändert: Es läuft das offizielle Image, ohne Fork. Dazu kommen:
 
 - **`wol-service/`**: kleiner Go-Dienst (Docker-Image ca. 10 MB). Er sendet die Magic Packets, prüft per TCP-Check auf Port 3389, ob der PC wach ist, und liefert das Browser-Skript aus.
-- **`rdpgw-templates/index.html`**: die Upstream-`index.html` mit zwei zusätzlichen Zeilen, die `wol.js` und `wol.css` laden. Sie wird per Volume in den rdpgw-Container gemountet. `app.js` und `style.css` kommen weiter aus dem rdpgw-Image.
+- **`rdpgw-templates/index.html`**: die Upstream-`index.html` mit einem kleinen Zusatz, der nach dem Laden der Seite `wol.js` nachlädt. Sie wird per Volume in den rdpgw-Container gemountet. `app.js` und `style.css` kommen weiter aus dem rdpgw-Image.
 
 ```
 Internet ──443──► Reverse Proxy
@@ -86,7 +86,7 @@ Derselbe Befehl aktualisiert eine bestehende Installation. `deploy/wol.yaml` ble
    Server:
      HostSelection: unsigned
    ```
-   Läuft rdpgw auf einem anderen Server als der wol-service, die `index.html` dorthin kopieren. Sie muss für alle lesbar sein (`chmod 644`). Vor dem Neustart prüfen, ob rdpgw sie lesen kann; die Ausgabe muss `2` sein:
+   Läuft rdpgw auf einem anderen Server als der wol-service, die `index.html` dorthin kopieren. Sie muss für alle lesbar sein (`chmod 644`). Vor dem Neustart prüfen, ob rdpgw sie lesen kann; die Ausgabe muss `1` sein:
    ```sh
    docker run --rm --entrypoint grep -v /pfad/zu/index.html:/tmp/index.html:ro bolkedebruin/rdpgw:latest -c /wol/ui/ /tmp/index.html
    ```
@@ -173,7 +173,7 @@ location /wol/ {
 labels:
   npm.proxy.location.0.path: "/wol/"
   npm.proxy.location.0.forward_scheme: "http"
-  npm.proxy.location.0.forward_host: "192.168.1.10"   # LAN-IP des Servers mit dem wol-service
+  npm.proxy.location.0.forward_host: "192.168.1.10"   # Server mit dem wol-service, so wie NPMplus ihn erreicht (LAN- oder VPN-IP)
   npm.proxy.location.0.forward_port: "8081"
 ```
 
@@ -232,6 +232,7 @@ Dann <http://localhost:8080> öffnen. Die Demo nutzt Header-Auth mit dem festen 
 | Symptom | Ursache / Lösung |
 |---|---|
 | Bunte Seite ohne PCs | Notfallseite von rdpgw: Es kann die `index.html` nicht lesen, das Log zeigt `Failed to load HTML template`. `chmod 644` auf die Datei, dann rdpgw neu starten. Bis dahin geht der Download direkt: `https://rdp.example.com/connect?host=<rdp_host>` |
+| `/wol/healthz` lädt endlos (kein `502`) | Der Weg vom Reverse Proxy zum wol-service ist tot, z. B. Firewall oder VPN-Route. Auf dem Server des Proxys testen: `curl -m 5 http://<adresse>:8081/wol/healthz`. Steht der Proxy woanders und läuft auf dem Server mit dem wol-service ein VPN-Client (NetBird, Tailscale …), dessen VPN-IP eintragen statt der LAN-IP. |
 | Kein Status an der Karte | Browser-Konsole auf `[wol]`-Meldungen prüfen. Liefert `/wol/ui/wol.js` die Datei, oder fängt der Proxy die Route nicht ab? `hostselection` noch `roundrobin`? `rdp_host` nicht exakt gleich dem Eintrag in rdpgw? |
 | „Der Wake-on-LAN-Dienst ist nicht erreichbar“ / `502` | Proxy erreicht den wol-service nicht (`host.docker.internal`, Firewall, `listen`). Oder rdpgw ist unter `check_url` nicht erreichbar: Log `cannot check login` beachten. |
 | Status bleibt leer, Log zeigt `401` | Login-Check schlägt fehl: `check_url` zeigt nicht auf rdpgw, oder bei `header` stimmen `trusted_proxies` bzw. die Forward-Auth auf `/wol/*` nicht. |
@@ -242,7 +243,7 @@ Dann <http://localhost:8080> öffnen. Die Demo nutzt Header-Auth mit dem festen 
 
 ## rdpgw aktualisieren
 
-`app.js` und `style.css` kommen aus dem rdpgw-Image, Updates sind also einfach `docker compose pull`. Eigen ist nur `rdpgw-templates/index.html`. Nach einem Update mit der Upstream-Datei [`cmd/rdpgw/templates/index.html`](https://github.com/bolkedebruin/rdpgw/blob/master/cmd/rdpgw/templates/index.html) vergleichen und die zwei mit `wake-on-lan` markierten Zeilen übernehmen.
+`app.js` und `style.css` kommen aus dem rdpgw-Image, Updates sind also einfach `docker compose pull`. Eigen ist nur `rdpgw-templates/index.html`. Nach einem Update mit der Upstream-Datei [`cmd/rdpgw/templates/index.html`](https://github.com/bolkedebruin/rdpgw/blob/master/cmd/rdpgw/templates/index.html) vergleichen und den mit `wake-on-lan` markierten Block übernehmen.
 
 Benennt rdpgw die Funktionen in `app.js` um, schaltet sich WoL von selbst ab (Warnung in der Browser-Konsole). Die Seite funktioniert dann wie ohne Erweiterung, bis `wol.js` angepasst ist.
 

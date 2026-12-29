@@ -14,7 +14,7 @@ services:
     restart: unless-stopped
     volumes:
       - ./rdpgw.yaml:/opt/rdpgw/rdpgw.yaml:ro
-      # NEU: index.html mit den zwei Zeilen für Wake-on-LAN. app.js und
+      # NEU: index.html mit einem kleinen Skript für Wake-on-LAN. app.js und
       # style.css bleiben aus dem Image und kommen mit jedem Update mit.
       - ../rdpgw-templates/index.html:/opt/rdpgw/templates/index.html:ro
     # Der wol-service prüft Logins bei rdpgw vom Host aus (auth.check_url).

@@ -7,8 +7,6 @@
     <link rel="stylesheet" href="/static/style.css">
     <link rel="icon" type="image/svg+xml" href="/assets/icon.svg">
     <link rel="alternate icon" type="image/x-icon" href="/assets/icon.svg">
-    <!-- wake-on-lan: added to the upstream rdpgw template -->
-    <link rel="stylesheet" href="/wol/ui/wol.css">
 </head>
 <body>
     <div class="header">
@@ -43,7 +41,14 @@
     </div>
 
     <script src="/static/app.js"></script>
-    <!-- wake-on-lan: added to the upstream rdpgw template; must come after app.js -->
-    <script src="/wol/ui/wol.js"></script>
+    <!-- wake-on-lan: added to the upstream rdpgw template. Loaded after the page,
+         so that the page works at once even when wol-service does not answer. -->
+    <script>
+        window.addEventListener('load', function () {
+            var script = document.createElement('script');
+            script.src = '/wol/ui/wol.js';
+            document.body.appendChild(script);
+        });
+    </script>
 </body>
 </html>

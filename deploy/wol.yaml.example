@@ -11,7 +11,7 @@
 listen: ":8081"
 
 # URL-Präfix. Der Reverse Proxy leitet /wol/* unverändert hierher weiter.
-# Wer das ändert, muss auch die zwei Pfade in rdpgw-templates/index.html ändern.
+# Wer das ändert, muss auch den Pfad in rdpgw-templates/index.html ändern.
 base_path: /wol
 
 # probe_timeout: 1s     # TCP-Check auf den RDP-Port

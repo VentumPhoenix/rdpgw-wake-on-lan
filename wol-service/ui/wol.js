@@ -1,8 +1,8 @@
 /*
  * Wake-on-LAN for the rdpgw web interface.
  *
- * Served by wol-service and loaded by rdpgw's index.html after app.js. It
- * wraps two functions of rdpgw's app.js:
+ * Served by wol-service and loaded by rdpgw's index.html once the page is
+ * ready. It wraps two functions of rdpgw's app.js:
  *   renderServers(servers)          adds a status badge and a wake button
  *   connectToServer(server, button) wakes the host first when it is down
  * If app.js no longer has them, this script does nothing and the page works
@@ -20,6 +20,9 @@
     const POLL_INTERVAL_MS = 2000;
     const RESEND_INTERVAL_MS = 20000;
     const REFRESH_INTERVAL_MS = 15000;
+    // A dead network path to wol-service must not block connecting. Longer
+    // than its own checks take (login 5 s, host 1 s).
+    const API_TIMEOUT_MS = 10000;
     const PENDING_KEY = 'wol-pending';
     const PENDING_MAX_AGE_MS = 5 * 60 * 1000;
     const MAX_LOGINS = 5; // per wake flow, so a broken login cannot loop
@@ -98,6 +101,7 @@
             headers: { Accept: 'application/json', ...options.headers },
             credentials: 'same-origin',
             cache: 'no-store',
+            signal: AbortSignal.timeout(API_TIMEOUT_MS),
         });
         const type = response.headers.get('content-type') || '';
         const data = type.includes('application/json') ? await response.json().catch(() => null) : null;
@@ -400,6 +404,15 @@
         }
     }
 
+    // ---- page setup -------------------------------------------------------
+
+    if (!document.querySelector('link[href$="/ui/wol.css"]')) {
+        const css = document.createElement('link');
+        css.rel = 'stylesheet';
+        css.href = BASE + '/ui/wol.css';
+        document.head.appendChild(css);
+    }
+
     // ---- hooks into app.js ------------------------------------------------
 
     window.renderServers = function (servers) {
@@ -435,4 +448,7 @@
             .then(decorateAll)
             .catch(() => {});
     }, REFRESH_INTERVAL_MS);
+
+    // The page may have shown its servers before this script was loaded.
+    if (cards().length > 0) callApp('loadServers');
 })();
