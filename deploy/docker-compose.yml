@@ -4,6 +4,9 @@
 #   cp wol.yaml.example wol.yaml   # anpassen
 #   docker compose up -d --build
 
+# Eigener Name, sonst hieße das Projekt wie der Ordner: "deploy".
+name: rdpgw-wol
+
 services:
   # Dein bestehender rdpgw-Dienst. Neu ist nur der Mount der index.html.
   rdpgw:
