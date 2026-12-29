@@ -47,6 +47,9 @@ fetch_repo() {
     info "Lade das Projekt nach $DIR"
     git clone --quiet --depth 1 "$REPO_URL" "$DIR"
   fi
+  # rdpgw läuft nicht als root. Kann es die Datei nicht lesen (umask 077),
+  # zeigt es eine Notfallseite ohne PCs.
+  chmod 644 "$DIR/rdpgw-templates/index.html"
 }
 
 # ask VARIABLE FRAGE STANDARD REGEX: fragt am Terminal, bis die Antwort passt.

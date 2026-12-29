@@ -82,9 +82,13 @@ Derselbe Befehl aktualisiert eine bestehende Installation. `deploy/wol.yaml` ble
      - /pfad/zu/rdpgw-wake-on-lan/rdpgw-templates/index.html:/opt/rdpgw/templates/index.html:ro
    ```
    ```yaml
-   # rdpgw.yaml
+   # rdpgw.yaml, oder als Umgebungsvariable: RDPGW_SERVER__HOST_SELECTION: unsigned
    Server:
      HostSelection: unsigned
+   ```
+   Läuft rdpgw auf einem anderen Server als der wol-service, die `index.html` dorthin kopieren. Sie muss für alle lesbar sein (`chmod 644`). Vor dem Neustart prüfen, ob rdpgw sie lesen kann; die Ausgabe muss `2` sein:
+   ```sh
+   docker run --rm --entrypoint grep -v /pfad/zu/index.html:/tmp/index.html:ro bolkedebruin/rdpgw:latest -c /wol/ui/ /tmp/index.html
    ```
 
 5. **wol-service starten:** Den Dienst `wol` aus [deploy/docker-compose.yml](deploy/docker-compose.yml) übernehmen und `docker compose up -d`.
@@ -227,6 +231,7 @@ Dann <http://localhost:8080> öffnen. Die Demo nutzt Header-Auth mit dem festen 
 
 | Symptom | Ursache / Lösung |
 |---|---|
+| Bunte Seite ohne PCs | Notfallseite von rdpgw: Es kann die `index.html` nicht lesen, das Log zeigt `Failed to load HTML template`. `chmod 644` auf die Datei, dann rdpgw neu starten. Bis dahin geht der Download direkt: `https://rdp.example.com/connect?host=<rdp_host>` |
 | Kein Status an der Karte | Browser-Konsole auf `[wol]`-Meldungen prüfen. Liefert `/wol/ui/wol.js` die Datei, oder fängt der Proxy die Route nicht ab? `hostselection` noch `roundrobin`? `rdp_host` nicht exakt gleich dem Eintrag in rdpgw? |
 | „Der Wake-on-LAN-Dienst ist nicht erreichbar“ / `502` | Proxy erreicht den wol-service nicht (`host.docker.internal`, Firewall, `listen`). Oder rdpgw ist unter `check_url` nicht erreichbar: Log `cannot check login` beachten. |
 | Status bleibt leer, Log zeigt `401` | Login-Check schlägt fehl: `check_url` zeigt nicht auf rdpgw, oder bei `header` stimmen `trusted_proxies` bzw. die Forward-Auth auf `/wol/*` nicht. |
