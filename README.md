@@ -100,9 +100,12 @@ Der wol-service hat keinen eigenen Login. Er verlässt sich auf den von rdpgw:
 **`auth.mode: rdpgw`** (für rdpgw mit OpenID Connect, z. B. Keycloak, Authentik, Authelia als OIDC-Provider)
 Der wol-service reicht die Cookies des Browsers an `check_url` (rdpgw `/api/v1/user`) weiter. Nur bei `200` mit `authenticated: true` ist die Anfrage erlaubt. Ein erfolgreicher Check gilt 30 s (`cache_ttl`).
 
+Eine Anmeldung an rdpgw gilt nur 2 Minuten. Bootet der PC länger, meldet sich die Seite über den Provider neu an und wartet danach von selbst weiter. Mit bestehender SSO-Sitzung geht das ohne Eingabe.
+
 | rdpgw läuft … | `check_url` |
 |---|---|
 | mit eigenem TLS, Port auf dem Host veröffentlicht | `https://127.0.0.1:443/api/v1/user` plus `tls_server_name: rdp.example.com` |
+| als Container ohne veröffentlichten Port | `https://rdp.example.com/api/v1/user`, also über den Reverse Proxy. Der Server muss die Domain selbst erreichen. |
 | mit `tls: disable` hinter dem Proxy | `http://127.0.0.1:<port>/api/v1/user`. Der Port muss auf dem Host erreichbar sein, mindestens `127.0.0.1:<port>:<port>`. |
 
 **`auth.mode: header`** (für rdpgw mit Header-Auth hinter einem Forward-Auth-Proxy)
@@ -159,6 +162,17 @@ location /wol/ {
     proxy_set_header X-Forwarded-For $proxy_add_x_forwarded_for;
 }
 ```
+**NPMplus**: im Proxy-Host von rdpgw unter *Benutzerdefinierte Pfade* einen Pfad anlegen: Pfad `/wol/`, Schema `http`, Host `127.0.0.1` (NPMplus mit `network_mode: host`) oder die LAN-IP des Servers, Port `8081`. Hinter dem Host darf kein `/` stehen, sonst wird `/wol/` abgeschnitten.
+
+**[npmplus-docker-sync](https://github.com/VentumPhoenix/npmplus-docker-sync)**: denselben Pfad als Labels am rdpgw-Container anlegen. Die Labels des Hosts bleiben, wie sie sind:
+```yaml
+labels:
+  npm.proxy.location.0.path: "/wol/"
+  npm.proxy.location.0.forward_scheme: "http"
+  npm.proxy.location.0.forward_host: "192.168.1.10"   # LAN-IP des Servers mit dem wol-service
+  npm.proxy.location.0.forward_port: "8081"
+```
+
 In **Nginx Proxy Manager** geht das über *Custom Locations* des rdpgw-Proxy-Hosts: Location `/wol/` auf die Host-IP (z. B. `172.17.0.1`), Port `8081`. Danach `/wol/healthz` testen.
 
 ## Konfiguration
@@ -217,7 +231,7 @@ Dann <http://localhost:8080> öffnen. Die Demo nutzt Header-Auth mit dem festen 
 | „Der Wake-on-LAN-Dienst ist nicht erreichbar“ / `502` | Proxy erreicht den wol-service nicht (`host.docker.internal`, Firewall, `listen`). Oder rdpgw ist unter `check_url` nicht erreichbar: Log `cannot check login` beachten. |
 | Status bleibt leer, Log zeigt `401` | Login-Check schlägt fehl: `check_url` zeigt nicht auf rdpgw, oder bei `header` stimmen `trusted_proxies` bzw. die Forward-Auth auf `/wol/*` nicht. |
 | PC wacht nicht auf | `docker compose run --rm wol -wake <rdp_host>` testen. `network_mode: host` gesetzt? Richtige `broadcast`-Adresse? WoL-Einstellungen am PC (siehe Voraussetzungen)? |
-| PC ist an, Status sagt „Aus“ | Ist Port 3389 vom Server aus erreichbar? Windows-Firewall prüfen, Remotedesktop aktiviert? Sonst `probe` setzen. |
+| PC ist an, Status sagt „Aus“ | Kennt der Server den Namen aus `rdp_host`? Einträge in `extra_hosts` von rdpgw gelten nur dort: `probe: <IP>:3389` setzen. Ist Port 3389 vom Server aus erreichbar? Windows-Firewall prüfen, Remotedesktop aktiviert? |
 | Timeout, obwohl der PC hochfährt | Kaltstart dauert länger: `boot_timeout` erhöhen (z. B. `180s`). |
 | Container startet nicht: `read config` | `wol.yaml` ist für den Container-Benutzer nicht lesbar: `chmod 644 deploy/wol.yaml`. |
 

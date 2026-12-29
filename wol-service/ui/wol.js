@@ -7,6 +7,11 @@
  *   connectToServer(server, button) wakes the host first when it is down
  * If app.js no longer has them, this script does nothing and the page works
  * as before. If wol-service cannot be reached, connecting works as before.
+ *
+ * With OpenID Connect, a login at rdpgw lasts two minutes and is not
+ * renewed, which can be less than a PC needs to boot. When it runs out
+ * during the wake flow, the page goes through the login again (usually
+ * without any input, thanks to SSO) and then continues where it was.
  */
 (function () {
     'use strict';
@@ -15,6 +20,9 @@
     const POLL_INTERVAL_MS = 2000;
     const RESEND_INTERVAL_MS = 20000;
     const REFRESH_INTERVAL_MS = 15000;
+    const PENDING_KEY = 'wol-pending';
+    const PENDING_MAX_AGE_MS = 5 * 60 * 1000;
+    const MAX_LOGINS = 5; // per wake flow, so a broken login cannot loop
 
     const TEXTS = {
         de: {
@@ -26,6 +34,7 @@
             connectTo: (name) => `Verbinden mit ${name}`,
             wakingProgress: (s, max) => `Wird aufgeweckt… ${s} s / ${max} s`,
             starting: 'Online – Remotedesktop startet…',
+            loggingIn: 'Anmeldung wird erneuert…',
             awake: (name) => `${name} ist online.`,
             timeout: (name, s) => `${name} hat nach ${s} s nicht geantwortet. Versuche es erneut oder prüfe Wake-on-LAN am PC.`,
             sendFailed: (name, msg) => `${name} konnte nicht aufgeweckt werden (${msg}).`,
@@ -41,6 +50,7 @@
             connectTo: (name) => `Connect to ${name}`,
             wakingProgress: (s, max) => `Waking up… ${s} s / ${max} s`,
             starting: 'Online – Remote Desktop is starting…',
+            loggingIn: 'Renewing your login…',
             awake: (name) => `${name} is online.`,
             timeout: (name, s) => `${name} did not answer within ${s} s. Try again or check Wake-on-LAN on the PC.`,
             sendFailed: (name, msg) => `Could not wake ${name} (${msg}).`,
@@ -248,19 +258,44 @@
 
     // ---- wake flow --------------------------------------------------------
 
-    // Wakes host if it is down and waits until it accepts RDP connections.
-    // Returns 'ready', 'failed' (message shown) or 'unavailable' (wol-service
-    // cannot be reached).
-    async function wakeUntilReady(host, name) {
+    // Goes through rdpgw's login again and remembers flow, so that the page
+    // continues with it afterwards. Returns false when that is not possible.
+    function loginAgain(flow) {
+        if (flow.logins >= MAX_LOGINS) return false;
+        try {
+            sessionStorage.setItem(PENDING_KEY, JSON.stringify({
+                ...flow, logins: flow.logins + 1, savedAt: Date.now(),
+            }));
+        } catch (error) {
+            console.warn(LOG, 'cannot remember the wake flow', error);
+            return false;
+        }
+        window.location.assign('/'); // like app.js does for an expired login
+        return true;
+    }
+
+    // Returns the flow saved by loginAgain, once, or null.
+    function takePending() {
+        try {
+            const flow = JSON.parse(sessionStorage.getItem(PENDING_KEY));
+            sessionStorage.removeItem(PENDING_KEY);
+            return flow && Date.now() - flow.savedAt < PENDING_MAX_AGE_MS ? flow : null;
+        } catch (error) {
+            return null;
+        }
+    }
+
+    // Wakes the host of flow if it is down and waits until it accepts RDP
+    // connections. Returns 'ready', 'failed' (message shown), 'expired' (the
+    // login ran out) or 'unavailable' (wol-service cannot be reached).
+    async function wakeUntilReady(flow, name) {
+        const host = flow.host;
         setProgress(host, 'checking', T.checking);
         let current;
         try {
             [current] = await refreshStatus(host);
         } catch (error) {
-            if (error.status === 401) {
-                callApp('showError', T.sessionExpired);
-                return 'failed';
-            }
+            if (error.status === 401) return 'expired';
             console.warn(LOG, 'status unavailable', error);
             return 'unavailable';
         }
@@ -269,15 +304,17 @@
 
         const maxSeconds = current.boot_timeout_seconds || 120;
         const readyDelayMs = (current.ready_delay_seconds ?? 5) * 1000;
-        const started = Date.now();
-        const elapsed = () => Math.round((Date.now() - started) / 1000);
+        // Kept across a login, so the timeout covers the whole wait.
+        flow.started = flow.started || Date.now();
+        const elapsed = () => Math.round((Date.now() - flow.started) / 1000);
 
-        setProgress(host, 'waking', T.wakingProgress(0, maxSeconds));
+        setProgress(host, 'waking', T.wakingProgress(elapsed(), maxSeconds));
         try {
             if (await sendWake(host) === 'online') return 'ready';
         } catch (error) {
+            if (error.status === 401) return 'expired';
             console.error(LOG, 'wake failed', error);
-            callApp('showError', error.status === 401 ? T.sessionExpired : T.sendFailed(name, error.message));
+            callApp('showError', T.sendFailed(name, error.message));
             return 'failed';
         }
 
@@ -290,10 +327,7 @@
             try {
                 [now] = await refreshStatus(host);
             } catch (error) {
-                if (error.status === 401) {
-                    callApp('showError', T.sessionExpired);
-                    return 'failed';
-                }
+                if (error.status === 401) return 'expired';
                 console.warn(LOG, 'status check failed, retrying', error);
                 continue;
             }
@@ -301,6 +335,12 @@
                 // The RDP port opens a little before logons work.
                 setProgress(host, 'starting', T.starting);
                 await sleep(readyDelayMs);
+                // The download needs a valid login as well.
+                try {
+                    await refreshStatus(host);
+                } catch (error) {
+                    if (error.status === 401) return 'expired';
+                }
                 return 'ready';
             }
             // A magic packet can get lost: send it again now and then.
@@ -315,8 +355,10 @@
     }
 
     // Runs the wake flow for server, then connects when connectAfter is set.
-    async function run(server, connectAfter, fallbackButton) {
+    // resumed is the flow to continue after a login, if there is one.
+    async function run(server, connectAfter, fallbackButton, resumed) {
         const host = server.address;
+        const flow = { started: 0, logins: 0, ...resumed, host, connectAfter };
         if (state.busy.has(host)) return;
         state.busy.add(host);
         const name = (state.status.get(host) || {}).name || host;
@@ -325,12 +367,21 @@
         try {
             callApp('hideError');
             callApp('hideSuccess');
-            outcome = await wakeUntilReady(host, name);
+            outcome = await wakeUntilReady(flow, name);
+            if (outcome === 'expired' && loginAgain(flow)) outcome = 'leaving';
         } finally {
-            state.busy.delete(host);
-            setProgress(host, null);
+            if (outcome === 'leaving') {
+                setProgress(host, 'login', T.loggingIn);
+            } else {
+                state.busy.delete(host);
+                setProgress(host, null);
+            }
         }
 
+        if (outcome === 'expired') {
+            callApp('showError', T.sessionExpired);
+            return;
+        }
         if (outcome === 'unavailable') {
             if (!connectAfter) {
                 callApp('showError', T.unavailable);
@@ -356,9 +407,17 @@
         state.servers = Array.isArray(servers) ? servers : [];
         tagCards();
         decorateAll(); // with the status already known, so badges do not flicker
+        const pending = takePending();
         refreshStatus()
-            .then(decorateAll)
-            .catch((error) => console.warn(LOG, 'status unavailable', error));
+            .then(() => {
+                decorateAll();
+                const server = pending && serverFor(pending.host);
+                if (server) run(server, pending.connectAfter, null, pending);
+            })
+            .catch((error) => {
+                console.warn(LOG, 'status unavailable', error);
+                if (pending) callApp('showError', error.status === 401 ? T.sessionExpired : T.unavailable);
+            });
         return result;
     };
 

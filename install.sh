@@ -67,7 +67,7 @@ ask() {
 # Schlägt MAC und Broadcast vor. Beides geht nur, wenn der PC im selben LAN
 # hängt, die MAC nur, wenn er gerade an ist.
 detect_lan() {
-  local host=${1%%:*} ip route dev
+  local host=$1 ip route dev
   command -v ip >/dev/null || return 0
   ip=$(getent ahostsv4 "$host" 2>/dev/null | awk 'NR == 1 { print $1 }') || true
   [ -n "$ip" ] || return 0
@@ -85,6 +85,7 @@ detect_lan() {
 write_config() {
   local target="$DIR/deploy/wol.yaml" tmp
   local name rdp_host mac broadcast login url domain header proxies auth code
+  local lan_host port="" probe=""
   if [ -e "$target" ]; then
     info "Behalte die vorhandene Konfiguration $target"
     return
@@ -99,7 +100,16 @@ write_config() {
   info "Konfiguration (Enter übernimmt den Wert in Klammern)"
   ask name "Anzeigename des PCs" "Gaming-PC" '^[^"\]+$'
   ask rdp_host "Adresse des PCs, exakt wie in rdpgw server.hosts (z. B. 192.168.1.50:3389)" "" "$host_re"
-  detect_lan "$rdp_host"
+  lan_host=${rdp_host%%:*}
+  if ! getent ahostsv4 "$lan_host" >/dev/null 2>&1; then
+    # Zum Beispiel ein Name, der nur in extra_hosts von rdpgw steht.
+    printf '  Dieser Server kennt den Namen "%s" nicht und braucht für den Online-Check die IP.\n' "$lan_host"
+    ask lan_host "IP-Adresse des PCs, von diesem Server aus erreichbar" "" "$ipv4_re"
+    [[ $rdp_host != *:* ]] || port=${rdp_host##*:}
+    probe="
+    probe: \"$lan_host:${port:-3389}\""
+  fi
+  detect_lan "$lan_host"
   ask mac "MAC-Adresse des PCs (z. B. AA:BB:CC:DD:EE:FF)" "$MAC_GUESS" '^([0-9A-Fa-f]{2}[:-]){5}[0-9A-Fa-f]{2}$'
   ask broadcast "Broadcast-Adresse des LANs (z. B. 192.168.1.255)" "$BROADCAST_GUESS" "$ipv4_re"
 
@@ -108,12 +118,16 @@ write_config() {
   printf '  2) Header vom Reverse Proxy, Forward-Auth (Authentication: header)\n'
   ask login "Auswahl" "1" '^[12]$'
   if [ "$login" = 1 ]; then
+    printf '  Hat der rdpgw-Container keinen veröffentlichten Port, nimm die öffentliche Adresse, z. B. https://rdp.example.com\n'
     ask url "Adresse von rdpgw, von diesem Server aus gesehen" "http://127.0.0.1:9000" '^https?://[A-Za-z0-9._-]+(:[0-9]{1,5})?/?$'
     url="${url%/}/api/v1/user"
     auth="  mode: rdpgw
   check_url: $url"
     if [[ $url == https://* ]]; then
-      ask domain "Öffentlicher Name im Zertifikat von rdpgw (z. B. rdp.example.com)" "" '^[A-Za-z0-9.-]+$'
+      domain=${url#https://}
+      domain=${domain%%[:/]*}
+      [[ ! $domain =~ $ipv4_re ]] || domain=""
+      ask domain "Öffentlicher Name im Zertifikat (z. B. rdp.example.com)" "$domain" '^[A-Za-z0-9.-]+$'
       auth+="
   tls_server_name: \"$domain\""
     fi
@@ -143,7 +157,7 @@ hosts:
   - name: "$name"
     rdp_host: "$rdp_host"
     mac: "$mac"
-    broadcast: "$broadcast"
+    broadcast: "$broadcast"$probe
 EOF
   chmod 644 "$tmp" # der Container-Benutzer muss sie lesen können
   mv "$tmp" "$target"
