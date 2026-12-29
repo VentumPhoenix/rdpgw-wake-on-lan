@@ -20,11 +20,20 @@ import (
 	"time"
 )
 
+// version is set at build time (-ldflags "-X main.version=...").
+var version = "dev"
+
 func main() {
 	configPath := flag.String("config", envOr("WOL_CONFIG", "/etc/wol-service/wol.yaml"), "path to the YAML config file")
 	healthcheck := flag.Bool("healthcheck", false, "check that the running service answers, then exit (for Docker HEALTHCHECK)")
 	wake := flag.String("wake", "", "send the magic packet for this rdp_host from the config, then exit (to test the network setup)")
+	showVersion := flag.Bool("version", false, "print the version, then exit")
 	flag.Parse()
+
+	if *showVersion {
+		fmt.Println(version)
+		return
+	}
 
 	logger := slog.New(slog.NewTextHandler(os.Stdout, &slog.HandlerOptions{Level: logLevel()}))
 
@@ -77,7 +86,7 @@ func main() {
 	for i, h := range cfg.Hosts {
 		hosts[i] = h.RDPHost
 	}
-	logger.Info("wol-service started", "listen", cfg.Listen, "base_path", cfg.BasePath,
+	logger.Info("wol-service started", "version", version, "listen", cfg.Listen, "base_path", cfg.BasePath,
 		"auth", cfg.Auth.Mode, "hosts", strings.Join(hosts, ","))
 
 	select {

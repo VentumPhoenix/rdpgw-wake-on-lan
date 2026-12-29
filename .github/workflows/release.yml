@@ -1,0 +1,71 @@
+name: Release
+
+# Publishes the image and the GitHub release for a tag such as v1.2.3. The
+# release notes are the section of that version in CHANGELOG.md.
+on:
+  push:
+    tags: ["v*"]
+
+permissions:
+  contents: write
+  packages: write
+
+jobs:
+  release:
+    name: Release
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v7
+
+      # First, so that a forgotten changelog entry stops the release before
+      # anything is published.
+      - name: Release notes
+        run: |
+          version="${GITHUB_REF_NAME#v}"
+          awk -v head="## [$version]" '
+            index($0, "## [") == 1 { found = (index($0, head) == 1); next }
+            found' CHANGELOG.md > notes.md
+          grep -q '[^[:space:]]' notes.md || { echo "::error::CHANGELOG.md has no section [$version]"; exit 1; }
+          cat notes.md
+
+      - uses: docker/setup-buildx-action@v4
+
+      - uses: docker/login-action@v4
+        with:
+          registry: ghcr.io
+          username: ${{ github.actor }}
+          password: ${{ secrets.GITHUB_TOKEN }}
+
+      - id: meta
+        uses: docker/metadata-action@v6
+        with:
+          images: ghcr.io/${{ github.repository }}
+          # "latest" only moves for versions without a suffix such as -rc1
+          flavor: latest=auto
+          tags: |
+            type=semver,pattern={{version}}
+            type=semver,pattern={{major}}.{{minor}}
+            type=semver,pattern={{major}}
+          labels: |
+            org.opencontainers.image.title=rdpgw-wake-on-lan
+            org.opencontainers.image.description=Wake-on-LAN for the rdpgw web interface
+
+      # The Dockerfile runs the tests before it builds.
+      - uses: docker/build-push-action@v7
+        with:
+          context: wol-service
+          platforms: linux/amd64,linux/arm64,linux/arm/v7
+          push: true
+          tags: ${{ steps.meta.outputs.tags }}
+          labels: ${{ steps.meta.outputs.labels }}
+          build-args: VERSION=${{ steps.meta.outputs.version }}
+
+      - name: GitHub release
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          prerelease=()
+          [[ $GITHUB_REF_NAME != *-* ]] || prerelease=(--prerelease)
+          gh release create "$GITHUB_REF_NAME" --verify-tag "${prerelease[@]}" \
+            --title "$GITHUB_REF_NAME" --notes-file notes.md \
+            rdpgw-templates/index.html
