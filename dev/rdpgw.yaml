@@ -1,0 +1,19 @@
+# rdpgw config for the local demo only. Header authentication stands in for
+# a real login; Caddy sets the user header.
+Server:
+  Authentication:
+    - header
+  Tls: disable
+  Port: 9000
+  GatewayAddress: localhost:8080
+  Hosts:
+    - fake-pc:3389
+  # roundrobin (the default) hides the host addresses from the web
+  # interface; Wake-on-LAN needs to see which host a card is for.
+  HostSelection: unsigned
+  TrustedProxies:
+    - 172.31.250.10/32
+Header:
+  UserHeader: X-Forwarded-User
+  TrustedProxies:
+    - 172.31.250.10/32

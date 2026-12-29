@@ -1,0 +1,17 @@
+# wol-service config for the local demo only.
+listen: ":8081"
+auth:
+  mode: header
+  user_header: X-Forwarded-User
+  trusted_proxies:
+    - 172.31.250.10 # the Caddy container
+hosts:
+  - name: Demo-PC
+    rdp_host: fake-pc:3389
+    mac: "02:00:00:00:00:01"
+    # In the demo all containers share one bridge network, so its
+    # broadcast reaches the fake PC. On the home server wol-service runs
+    # with network_mode: host instead.
+    broadcast: 172.31.250.255
+    boot_timeout: 60s
+    ready_delay: 2s

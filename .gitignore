@@ -1,0 +1,5 @@
+# eigene Konfiguration mit MAC-Adressen und Hostnamen
+deploy/wol.yaml
+deploy/rdpgw.yaml
+wol-service/wol-service
+wol-service/wol-service.exe

@@ -1,0 +1,19 @@
+{
+	auto_https off
+	admin off
+}
+
+:8080 {
+	# Demo only: stands in for an SSO forward auth that logged in "demo".
+	request_header X-Forwarded-User demo
+
+	handle /wol/* {
+		reverse_proxy wol:8081
+	}
+
+	handle {
+		reverse_proxy rdpgw:9000 {
+			flush_interval -1
+		}
+	}
+}

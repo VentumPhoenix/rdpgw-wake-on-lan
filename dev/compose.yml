@@ -1,0 +1,53 @@
+# Local demo of the rdpgw web interface with Wake-on-LAN, without a real PC:
+#
+#   docker compose -f dev/compose.yml up --build
+#   open http://localhost:8080
+#
+# "fake-pc" answers on port 3389 a few seconds after it receives its magic
+# packet, and goes back to sleep after AWAKE_SECONDS.
+name: rdpgw-wol-demo
+
+services:
+  proxy:
+    image: caddy:2-alpine
+    ports:
+      - "127.0.0.1:8080:8080"
+    volumes:
+      - ./Caddyfile:/etc/caddy/Caddyfile:ro
+    networks:
+      lan:
+        ipv4_address: 172.31.250.10
+
+  rdpgw:
+    image: bolkedebruin/rdpgw:latest
+    volumes:
+      - ./rdpgw.yaml:/opt/rdpgw/rdpgw.yaml:ro
+      - ../rdpgw-templates/index.html:/opt/rdpgw/templates/index.html:ro
+    networks:
+      - lan
+
+  wol:
+    build: ../wol-service
+    image: rdpgw-wol:local
+    volumes:
+      - ./wol.yaml:/etc/wol-service/wol.yaml:ro
+    networks:
+      - lan
+
+  fake-pc:
+    image: python:3-alpine
+    command: ["python", "-u", "/fake-pc.py"]
+    environment:
+      MAC: "02:00:00:00:00:01"
+      BOOT_SECONDS: "8"
+      AWAKE_SECONDS: "300"
+    volumes:
+      - ./fake-pc.py:/fake-pc.py:ro
+    networks:
+      - lan
+
+networks:
+  lan:
+    ipam:
+      config:
+        - subnet: 172.31.250.0/24

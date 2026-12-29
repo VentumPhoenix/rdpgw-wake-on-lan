@@ -1,0 +1,33 @@
+# Vorlage für den Homeserver. Am einfachsten die beiden Dienste in deine
+# bestehende rdpgw-Compose-Datei übernehmen. Pfade relativ zu deploy/.
+#
+#   cp wol.yaml.example wol.yaml   # anpassen
+#   docker compose up -d --build
+
+services:
+  # Dein bestehender rdpgw-Dienst. Neu ist nur der Mount der index.html.
+  rdpgw:
+    image: bolkedebruin/rdpgw:latest
+    restart: unless-stopped
+    volumes:
+      - ./rdpgw.yaml:/opt/rdpgw/rdpgw.yaml:ro
+      # NEU: index.html mit den zwei Zeilen für Wake-on-LAN. app.js und
+      # style.css bleiben aus dem Image und kommen mit jedem Update mit.
+      - ../rdpgw-templates/index.html:/opt/rdpgw/templates/index.html:ro
+    # Der wol-service prüft Logins bei rdpgw vom Host aus (auth.check_url).
+    # Ist der rdpgw-Port schon auf dem Host veröffentlicht, ist nichts zu tun;
+    # sonst zumindest auf Loopback freigeben:
+    # ports:
+    #   - "127.0.0.1:9000:9000"
+
+  wol:
+    build: ../wol-service
+    image: rdpgw-wol:local
+    restart: unless-stopped
+    # Pflicht: Magic Packets sind Broadcasts im LAN und kommen aus den
+    # Bridge-Netzen von Docker nicht heraus.
+    network_mode: host
+    volumes:
+      - ./wol.yaml:/etc/wol-service/wol.yaml:ro
+    # environment:
+    #   WOL_LOG_LEVEL: debug

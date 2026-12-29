@@ -1,0 +1,94 @@
+/*
+ * Wake-on-LAN extension for the rdpgw web interface.
+ * Builds on rdpgw's style.css and its CSS variables.
+ */
+:root {
+    --wol-online: oklch(0.52 0.14 150);
+    --wol-waking: oklch(0.56 0.13 65);
+}
+
+@media (prefers-color-scheme: dark) {
+    :root {
+        --wol-online: oklch(0.78 0.15 150);
+        --wol-waking: oklch(0.82 0.14 80);
+    }
+}
+
+.wol-badge {
+    display: inline-flex;
+    align-items: center;
+    gap: 0.4rem;
+    margin-top: 0.75rem;
+    padding: 0.2rem 0.65rem;
+    border: 1px solid var(--border);
+    border-radius: 999px;
+    font-size: 0.8rem;
+    font-weight: 500;
+    line-height: 1.2;
+    color: var(--muted-foreground);
+}
+
+.wol-badge:empty {
+    display: none;
+}
+
+.wol-badge::before {
+    content: '';
+    flex: none;
+    width: 0.5rem;
+    height: 0.5rem;
+    border-radius: 50%;
+    background: currentColor;
+}
+
+.wol-badge[data-state="online"] {
+    color: var(--wol-online);
+}
+
+.wol-badge[data-state="waking"] {
+    color: var(--wol-waking);
+}
+
+.wol-badge[data-state="waking"]::before {
+    animation: wol-pulse 1.2s ease-in-out infinite;
+}
+
+@keyframes wol-pulse {
+    50% {
+        opacity: 0.2;
+    }
+}
+
+@media (prefers-reduced-motion: reduce) {
+    .wol-badge[data-state="waking"]::before {
+        animation: none;
+    }
+}
+
+/* The progress text on the disabled connect button must stay readable. */
+.server-connect-button[data-wol-busy]:disabled {
+    opacity: 1;
+    color: var(--foreground);
+}
+
+.wol-wake-button {
+    width: 100%;
+    margin: 0;
+    padding: 0.75rem 1.5rem;
+    border: none;
+    border-top: 1px solid var(--border);
+    background: var(--secondary);
+    color: var(--foreground);
+    font-size: 0.95rem;
+    font-weight: 500;
+    cursor: pointer;
+    transition: background 0.2s;
+}
+
+.wol-wake-button:hover {
+    background: var(--border);
+}
+
+.wol-wake-button[hidden] {
+    display: none;
+}

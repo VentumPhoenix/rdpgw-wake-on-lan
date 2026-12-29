@@ -1,0 +1,3 @@
+# LF überall, auch bei Checkouts unter Windows: install.sh läuft sonst nicht.
+* text=auto eol=lf
+*.png binary
