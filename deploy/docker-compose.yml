@@ -1,8 +1,8 @@
 # Vorlage für den Homeserver. Am einfachsten die beiden Dienste in deine
 # bestehende rdpgw-Compose-Datei übernehmen. Pfade relativ zu deploy/.
 #
-#   cp wol.yaml.example wol.yaml   # anpassen
-#   docker compose up -d --build
+#   cp wol.yaml.example wol.yaml       # anpassen
+#   docker compose up -d --build wol   # nur den wol-service
 
 # Eigener Name, sonst hieße das Projekt wie der Ordner: "deploy".
 name: rdpgw-wol

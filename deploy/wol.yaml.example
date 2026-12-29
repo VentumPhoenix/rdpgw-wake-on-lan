@@ -32,6 +32,9 @@ auth:
   tls_server_name: rdp.example.com
   # Nur bei selbstsigniertem Zertifikat statt tls_server_name:
   # insecure_skip_verify: true
+  # rdpgw ohne veröffentlichten Port oder auf einem anderen Server: über die
+  # öffentliche Domain, tls_server_name entfällt dann:
+  # check_url: https://rdp.example.com/api/v1/user
   # Läuft rdpgw ohne TLS hinter dem Proxy (tls: disable), dann einfach:
   # check_url: http://127.0.0.1:9000/api/v1/user
   # cache_ttl: 30s      # so lange gilt ein erfolgreicher Login-Check
@@ -47,7 +50,9 @@ hosts:
     rdp_host: 192.168.1.50:3389    # EXAKT wie der Eintrag in rdpgw server.hosts
     mac: "AA:BB:CC:DD:EE:FF"
     broadcast: 192.168.1.255       # Broadcast-Adresse deines LANs, Port 9 ist Standard
-    # probe: 192.168.1.50:3389     # Standard: rdp_host (Port 3389, falls keiner angegeben)
+    # Adresse für den Online-Check. Standard: rdp_host. Nötig, wenn dieser Server
+    # den Namen aus rdp_host nicht kennt (z. B. nur in extra_hosts von rdpgw):
+    # probe: 192.168.1.50:3389
     boot_timeout: 120s             # so lange wartet die Oberfläche höchstens
-    ready_delay: 5s                # Wartezeit, nachdem Port 3389 offen ist
+    ready_delay: 5s                # Wartezeit, nachdem Port 3389 offen ist; über VPN eher 20s
     # allowed_users: [alice]       # leer = alle in rdpgw angemeldeten Benutzer

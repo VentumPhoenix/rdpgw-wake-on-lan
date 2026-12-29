@@ -29,11 +29,9 @@ wol-service ──Login-Check (Cookie)──► rdpgw /api/v1/user
 - **rdpgw mit Weboberfläche.** Die gibt es nur bei `authentication: openid` oder `header`, nicht bei `local`.
 - **`server.hostselection` nicht auf `roundrobin` (Standard!).** Bei `roundrobin` zeigt die Oberfläche nur einen anonymen Eintrag ohne Adresse, dem kein PC zugeordnet werden kann. Mit einem einzigen Host verhält sich `unsigned` für dich genauso.
 - **Ein Reverse Proxy vor rdpgw** (Caddy, Traefik, nginx/NPM …), der `/wol/*` an den wol-service weiterleitet.
-- **Wake-on-LAN funktioniert am PC.** Wenn du den PC heute schon per WoL aus dem LAN weckst, passt das. Sonst:
-  - BIOS/UEFI: „Wake on LAN“ bzw. „Power On by PCI-E“ an, „ErP“/„Deep Sleep“ aus.
-  - Windows-Netzwerkadapter → Energieverwaltung: „Gerät kann den Computer aus dem Ruhezustand aktivieren“ und „Nur Magic Packet …“ an; unter „Erweitert“ „Wake on Magic Packet“ an.
-  - Zum Aufwecken aus dem *heruntergefahrenen* Zustand: Windows-Schnellstart ausschalten.
-  - LAN-Kabel. WoL über WLAN funktioniert praktisch nie.
+- **Wake-on-LAN funktioniert am PC.** Wenn du den PC heute schon per WoL aus dem LAN weckst, passt das. Sonst siehe [PC vorbereiten und testen](#pc-vorbereiten-und-testen).
+
+**rdpgw läuft auf einem anderen Server als der wol-service**, zum Beispiel auf einem VPS mit VPN nach Hause? Dafür gibt es eine eigene Anleitung: [rdpgw auf einem VPS, PC zu Hause](docs/vps-und-heimnetz.md).
 
 ## Schnellinstallation
 
@@ -96,6 +94,43 @@ Derselbe Befehl aktualisiert eine bestehende Installation. `deploy/wol.yaml` ble
 6. **Reverse Proxy:** `/wol/*` an den wol-service weiterleiten, siehe unten. Prüfen mit `https://rdp.example.com/wol/healthz`, die Antwort muss `ok` sein.
 
 7. **Fertig:** rdpgw-Seite neu laden. An der PC-Karte erscheint ein Status („Online“ / „Aus / Standby“).
+
+## PC vorbereiten und testen
+
+**Einstellungen**
+- **BIOS/UEFI:** „Wake on LAN“ bzw. „Power On by PCI-E“ an, „ErP“/„Deep Sleep“ aus.
+- **Windows-Netzwerkadapter**, Reiter *Energieverwaltung*: „Gerät kann den Computer aus dem Ruhezustand aktivieren“ und „Nur Magic Packet …“ an. Reiter *Erweitert*: „Wake on Magic Packet“ an, falls vorhanden.
+- **Windows-Schnellstart aus**, sonst klappt das Aufwecken nach dem Herunterfahren oft nicht.
+- **LAN-Kabel.** WoL über WLAN funktioniert praktisch nie.
+- **Feste IP** im Router vergeben, damit der Online-Check den PC immer findet.
+
+In einer Eingabeaufforderung als Administrator:
+
+```bat
+:: Der Netzwerkadapter muss in dieser Liste stehen
+powercfg /devicequery wake_armed
+
+:: Schnellstart ausschalten
+reg add "HKLM\SYSTEM\CurrentControlSet\Control\Session Manager\Power" /v HiberbootEnabled /t REG_DWORD /d 0 /f
+
+:: Zeigt bei laufendem PC, ob das Magic Packet ankommt (beenden mit Strg+C)
+pktmon filter add -t UDP -p 9
+pktmon start -c -m rt
+pktmon filter remove
+```
+
+Meldungen wie `Ablegen … transport endpoint was not found` sind bei `pktmon` normal, weil unter Windows kein Programm auf Port 9 lauscht. Ob die MAC-Adresse im Paket stimmt, zeigt diese Ausgabe nicht. Vergleiche sie mit `ipconfig /all`.
+
+**Test**, am besten zu Hause und mit der Seite auf einem anderen Gerät:
+1. PC in den Standby schicken, warten bis „Aus / Standby“ erscheint, dann „Nur aufwecken“.
+2. Dasselbe nach dem Herunterfahren.
+3. PC ausschalten und direkt auf „Verbinden“ klicken.
+
+| Ergebnis | Ursache |
+|---|---|
+| Standby klappt nicht | Meist das BIOS |
+| Nur Herunterfahren klappt nicht | Schnellstart noch an, oder „ErP“/„Deep Sleep“ im BIOS |
+| PC startet, Seite meldet Zeitüberschreitung | `boot_timeout` erhöhen |
 
 ## Anmeldung
 
@@ -166,7 +201,7 @@ location /wol/ {
     proxy_set_header X-Forwarded-For $proxy_add_x_forwarded_for;
 }
 ```
-**NPMplus**: im Proxy-Host von rdpgw unter *Benutzerdefinierte Pfade* einen Pfad anlegen: Pfad `/wol/`, Schema `http`, Host `127.0.0.1` (NPMplus mit `network_mode: host`) oder die LAN-IP des Servers, Port `8081`. Hinter dem Host darf kein `/` stehen, sonst wird `/wol/` abgeschnitten.
+**NPMplus**: im Proxy-Host von rdpgw unter *Benutzerdefinierte Pfade* einen Pfad anlegen: Pfad `/wol/`, Schema `http`, Host `127.0.0.1` (NPMplus mit `network_mode: host`) oder die LAN- bzw. VPN-IP des Servers, Port `8081`. Hinter dem Host darf kein `/` stehen, sonst wird `/wol/` abgeschnitten.
 
 **[npmplus-docker-sync](https://github.com/VentumPhoenix/npmplus-docker-sync)**: denselben Pfad als Labels am rdpgw-Container anlegen. Die Labels des Hosts bleiben, wie sie sind:
 ```yaml
@@ -193,9 +228,9 @@ Vollständig kommentiert in [deploy/wol.yaml.example](deploy/wol.yaml.example).
 | `hosts[].rdp_host` | – | exakt wie in rdpgw `server.hosts` |
 | `hosts[].mac` | – | MAC-Adresse des PCs |
 | `hosts[].broadcast` | `255.255.255.255:9` | Ziel des Magic Packets; besser die Broadcast-Adresse des LANs |
-| `hosts[].probe` | `rdp_host` | TCP-Adresse für den Online-Check |
+| `hosts[].probe` | `rdp_host` | TCP-Adresse für den Online-Check, vom wol-service aus gesehen. Nötig, wenn er den Namen aus `rdp_host` nicht auflösen kann |
 | `hosts[].boot_timeout` | `120s` | maximale Wartezeit in der Oberfläche |
-| `hosts[].ready_delay` | `5s` | Wartezeit nach dem Öffnen von Port 3389 |
+| `hosts[].ready_delay` | `5s` | Wartezeit nach dem Öffnen von Port 3389. Erreicht rdpgw den PC über ein VPN, etwa `20s` |
 | `hosts[].allowed_users` | alle | wer diesen PC aufwecken darf (Groß-/Kleinschreibung egal) |
 
 Umgebungsvariablen: `WOL_CONFIG` (Pfad, Standard `/etc/wol-service/wol.yaml`), `WOL_LOG_LEVEL` (`debug`, `info`, …).
@@ -237,13 +272,20 @@ Dann <http://localhost:8080> öffnen. Die Demo nutzt Header-Auth mit dem festen 
 | „Der Wake-on-LAN-Dienst ist nicht erreichbar“ / `502` | Proxy erreicht den wol-service nicht (`host.docker.internal`, Firewall, `listen`). Oder rdpgw ist unter `check_url` nicht erreichbar: Log `cannot check login` beachten. |
 | Status bleibt leer, Log zeigt `401` | Login-Check schlägt fehl: `check_url` zeigt nicht auf rdpgw, oder bei `header` stimmen `trusted_proxies` bzw. die Forward-Auth auf `/wol/*` nicht. |
 | PC wacht nicht auf | `docker compose run --rm wol -wake <rdp_host>` testen. `network_mode: host` gesetzt? Richtige `broadcast`-Adresse? WoL-Einstellungen am PC (siehe Voraussetzungen)? |
-| PC ist an, Status sagt „Aus“ | Kennt der Server den Namen aus `rdp_host`? Einträge in `extra_hosts` von rdpgw gelten nur dort: `probe: <IP>:3389` setzen. Ist Port 3389 vom Server aus erreichbar? Windows-Firewall prüfen, Remotedesktop aktiviert? |
+| PC wacht nur aus dem Standby auf | Windows-Schnellstart ausschalten, siehe [PC vorbereiten und testen](#pc-vorbereiten-und-testen). |
+| PC ist an, Status sagt „Aus“ | Kennt der Server den Namen aus `rdp_host`? Einträge in `extra_hosts` von rdpgw gelten nur dort: `probe: <IP>:3389` setzen. Ist Port 3389 vom Server aus erreichbar? Test auf dem Server: `timeout 3 bash -c '</dev/tcp/<IP>/3389' && echo offen`. Bei einer VPN-IP können Zugriffsregeln des VPNs den Server aussperren, obwohl rdpgw den PC erreicht: LAN-IP als `probe` verwenden. Sonst Windows-Firewall prüfen, Remotedesktop aktiviert? |
 | Timeout, obwohl der PC hochfährt | Kaltstart dauert länger: `boot_timeout` erhöhen (z. B. `180s`). |
 | Container startet nicht: `read config` | `wol.yaml` ist für den Container-Benutzer nicht lesbar: `chmod 644 deploy/wol.yaml`. |
 
-## rdpgw aktualisieren
+## Aktualisieren
+
+**wol-service:** den Befehl der [Schnellinstallation](#schnellinstallation) noch einmal ausführen. Liegt eine Kopie der `index.html` auf einem anderen Server, sie dort ebenfalls erneuern und rdpgw neu starten. Beide Teile müssen zum selben Stand gehören.
+
+**rdpgw:**
 
 `app.js` und `style.css` kommen aus dem rdpgw-Image, Updates sind also einfach `docker compose pull`. Eigen ist nur `rdpgw-templates/index.html`. Nach einem Update mit der Upstream-Datei [`cmd/rdpgw/templates/index.html`](https://github.com/bolkedebruin/rdpgw/blob/master/cmd/rdpgw/templates/index.html) vergleichen und den mit `wake-on-lan` markierten Block übernehmen.
+
+**Kein Volume auf `/opt/rdpgw` legen.** In diesem Ordner liegt das rdpgw-Programm selbst. Ein Volume hält dort die Version vom ersten Start fest, und neue Images haben keine Wirkung. Sitzungen (`SESSION_STORE: file`) liegen in `/tmp`.
 
 Benennt rdpgw die Funktionen in `app.js` um, schaltet sich WoL von selbst ab (Warnung in der Browser-Konsole). Die Seite funktioniert dann wie ohne Erweiterung, bis `wol.js` angepasst ist.
 
